@@ -226,6 +226,8 @@
       }
       isMicActive = false;
       micBtn.classList.remove('active');
+      // The mic path disconnects the speakers, so restore them for file playback
+      if (fileSource) analyser.connect(audioCtx.destination);
     }
 
     function loadAudioFile(file) {
@@ -284,7 +286,6 @@
       ensureAudioCtx();
       if (isMicActive) {
         stopMic();
-        analyser.connect(audioCtx.destination);
       }
       if (audioEl.paused) {
         audioEl.play();
