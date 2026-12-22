@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Camelot & BPM Transition Calculator</title>
+  <style>
+    :root {
+      --bg: #0a0c10;
+      --card: #12161f;
+      --card-2: #181d29;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #eef1f6;
+      --muted: #8b95a7;
+      --accent: #38bdf8;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.45;
+      padding: 24px 16px 48px;
+    }
+
+    .wrap {
+      max-width: 1040px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 820px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    select, input[type="number"], input[type="text"] {
+      width: 100%;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+    }
+
+    select:focus, input:focus {
+      border-color: var(--accent);
+    }
+
+    .wheel-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 520px) {
+      .wheel-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+
+    .key-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 8px 4px;
+      cursor: pointer;
+      font-size: 12px;
+      text-align: center;
+      transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .key-btn strong {
+      display: block;
+      font-size: 13px;
+    }
+
+    .key-btn span {
+      display: block;
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+
+    .key-btn:hover { border-color: rgba(255, 255, 255, 0.28); }
+    .key-btn.selected {
+      background: var(--accent);
+      color: #071018;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .key-btn.selected span { color: rgba(7, 16, 24, 0.78); }
+    .key-btn.compat {
+      border-color: var(--good);
+      background: rgba(52, 211, 153, 0.12);
+    }
+
+    .verdict {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .verdict-big {
+      font-size: 26px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .pill {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .pill.good { background: rgba(52, 211, 153, 0.18); color: var(--good); }
+    .pill.warn { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
+    .pill.bad { background: rgba(248, 113, 113, 0.18); color: var(--bad); }
+
+    .moves {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 520px) {
+      .moves { grid-template-columns: 1fr; }
+    }
+
+    .move-item {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .move-item .label {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .move-item .val {
+      font-size: 14px;
+      font-weight: 650;
+      margin-top: 2px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      color: #071018;
+      border-color: transparent;
+    }
+
+    .btn:hover { opacity: 0.92; }
+
+    .log-list {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .log-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .log-item button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .log-item button:hover { color: var(--bad); }
+
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Camelot & BPM Transition Calculator</h1>
+        <div class="subtitle">Harmonic mixing, pitch-fader math, and set-prep notes — 100% client-side.</div>
+      </div>
+      <div class="pill" id="overallVerdict">Select key &amp; BPM</div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Key / Camelot -->
+      <section class="card">
+        <h2>Harmonic Key (Camelot Wheel)</h2>
+        <div class="row">
+          <div>
+            <label for="currentKey">Current Track Key</label>
+            <select id="currentKey"></select>
+          </div>
+          <div>
+            <label for="targetKey">Target Track Key (optional)</label>
+            <select id="targetKey"></select>
+          </div>
+        </div>
+
+        <div class="moves" id="movesList"></div>
+
+        <div class="muted" style="margin-top: 14px;">Click any key to set Current Track (green = smooth harmonic match):</div>
+        <div class="wheel-grid" id="wheelGrid"></div>
+      </section>
+
+      <!-- Right: BPM / Pitch Fader -->
+      <section class="card">
+        <h2>BPM &amp; Pitch Fader Calculator</h2>
+        <div class="row">
+          <div>
+            <label for="currentBpm">Current Track BPM</label>
+            <input type="number" id="currentBpm" value="124" min="40" max="240" step="0.1" />
+          </div>
+          <div>
+            <label for="targetBpm">Target Track BPM</label>
+            <input type="number" id="targetBpm" value="128" min="40" max="240" step="0.1" />
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="pitchRange">Deck Pitch Fader Range</label>
+            <select id="pitchRange">
+              <option value="6">±6%</option>
+              <option value="8" selected>±8%</option>
+              <option value="10">±10%</option>
+              <option value="16">±16%</option>
+              <option value="100">Wide (±100%)</option>
+            </select>
+          </div>
+          <div>
+            <label for="noteInput">Transition Note (optional)</label>
+            <input type="text" id="noteInput" placeholder="e.g., Swap bass on bar 17" />
+          </div>
+        </div>
+
+        <div class="verdict">
+          <div>
+            <div class="muted">Pitch adjustment on incoming track</div>
+            <div class="verdict-big" id="pitchOut">-3.13%</div>
+          </div>
+          <span class="pill good" id="faderStatus">Fits ±8% fader</span>
+        </div>
+
+        <div class="moves" id="bpmDetails"></div>
+
+        <div class="btn-row">
+          <button class="btn primary" id="saveBtn">Save Transition to Log</button>
+          <button class="btn" id="swapBtn">Swap A ↔ B</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Bottom: Saved Transition Log -->
+    <section class="card" style="margin-top: 16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <h2 style="margin:0;">Saved Transition Log</h2>
+        <div class="btn-row" style="margin:0;">
+          <button class="btn" id="copyLogBtn">Copy as Text</button>
+          <button class="btn" id="clearLogBtn">Clear</button>
+        </div>
+      </div>
+      <div class="log-list" id="logList"></div>
+    </section>
+  </div>
+
+  <script>
+    const CAMELOT = [
+      { code: '1A', key: 'Abm' }, { code: '1B', key: 'B' },
+      { code: '2A', key: 'Ebm' }, { code: '2B', key: 'F#' },
+      { code: '3A', key: 'Bbm' }, { code: '3B', key: 'Db' },
+      { code: '4A', key: 'Fm' },  { code: '4B', key: 'Ab' },
+      { code: '5A', key: 'Cm' },  { code: '5B', key: 'Eb' },
+      { code: '6A', key: 'Gm' },  { code: '6B', key: 'Bb' },
+      { code: '7A', key: 'Dm' },  { code: '7B', key: 'F' },
+      { code: '8A', key: 'Am' },  { code: '8B', key: 'C' },
+      { code: '9A', key: 'Em' },  { code: '9B', key: 'G' },
+      { code: '10A', key: 'Bm' }, { code: '10B', key: 'D' },
+      { code: '11A', key: 'F#m' },{ code: '11B', key: 'A' },
+      { code: '12A', key: 'Dbm' },{ code: '12B', key: 'E' }
+    ];
+
+    const byCode = Object.fromEntries(CAMELOT.map(c => [c.code, c]));
+    const mod12 = n => ((n - 1 + 12) % 12) + 1;
+    const parseCode = code => ({ num: parseInt(code, 10), letter: code.slice(-1) });
+    const fmt = (n, d = 2) => (n > 0 ? '+' : '') + n.toFixed(d);
+
+    const currentKeyEl = document.getElementById('currentKey');
+    const targetKeyEl = document.getElementById('targetKey');
+    const wheelGrid = document.getElementById('wheelGrid');
+    const movesList = document.getElementById('movesList');
+    const currentBpmEl = document.getElementById('currentBpm');
+    const targetBpmEl = document.getElementById('targetBpm');
+    const pitchRangeEl = document.getElementById('pitchRange');
+    const noteInput = document.getElementById('noteInput');
+    const pitchOut = document.getElementById('pitchOut');
+    const faderStatus = document.getElementById('faderStatus');
+    const bpmDetails = document.getElementById('bpmDetails');
+    const overallVerdict = document.getElementById('overallVerdict');
+    const logList = document.getElementById('logList');
+
+    // Populate selects
+    CAMELOT.forEach(c => {
+      const o1 = new Option(`${c.code} (${c.key})`, c.code);
+      const o2 = new Option(`${c.code} (${c.key})`, c.code);
+      currentKeyEl.add(o1);
+      targetKeyEl.add(o2);
+    });
+    currentKeyEl.value = '8A';
+    targetKeyEl.value = '9A';
+
+    function getMoves(code) {
+      const { num, letter } = parseCode(code);
+      const flip = letter === 'A' ? 'B' : 'A';
+      return {
+        same: code,
+        up: `${mod12(num + 1)}${letter}`,
+        down: `${mod12(num - 1)}${letter}`,
+        rel: `${num}${flip}`,
+        boost: `${mod12(num + 2)}${letter}`,
+        mood: `${mod12(num + 3)}${letter}`
+      };
+    }
+
+    function keyCompatibility(a, b) {
+      const m = getMoves(a);
+      if (b === m.same) return { label: 'Perfect Match (Same Key)', cls: 'good' };
+      if (b === m.up) return { label: 'Energy Up (+1)', cls: 'good' };
+      if (b === m.down) return { label: 'Smooth Down (-1)', cls: 'good' };
+      if (b === m.rel) return { label: 'Relative Maj/Min Switch', cls: 'good' };
+      if (b === m.boost) return { label: 'Energy Boost (+2)', cls: 'warn' };
+      if (b === m.mood) return { label: 'Mood Shift (+3)', cls: 'warn' };
+      return { label: 'Key Clash (Use FX/Percussion)', cls: 'bad' };
+    }
+
+    function renderWheel(selected, compatSet) {
+      wheelGrid.innerHTML = '';
+      CAMELOT.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'key-btn';
+        if (c.code === selected) btn.classList.add('selected');
+        else if (compatSet.has(c.code)) btn.classList.add('compat');
+        btn.innerHTML = `<strong>${c.code}</strong><span>${c.key}</span>`;
+        btn.addEventListener('click', () => {
+          currentKeyEl.value = c.code;
+          update();
+        });
+        wheelGrid.appendChild(btn);
+      });
+    }
+
+    function update() {
+      const curKey = currentKeyEl.value;
+      const tgtKey = targetKeyEl.value;
+      const m = getMoves(curKey);
+      const compatSet = new Set([m.same, m.up, m.down, m.rel]);
+      renderWheel(curKey, compatSet);
+
+      movesList.innerHTML = [
+        ['Same Key', `${m.same} (${byCode[m.same].key})`],
+        ['Relative Maj/Min', `${m.rel} (${byCode[m.rel].key})`],
+        ['Energy Up (+1)', `${m.up} (${byCode[m.up].key})`],
+        ['Smooth Down (-1)', `${m.down} (${byCode[m.down].key})`],
+        ['Energy Boost (+2)', `${m.boost} (${byCode[m.boost].key})`],
+        ['Mood Shift (+3)', `${m.mood} (${byCode[m.mood].key})`]
+      ].map(([label, val]) => `
+        <div class="move-item">
+          <div class="label">${label}</div>
+          <div class="val">${val}</div>
+        </div>
+      `).join('');
+
+      // BPM math
+      const curBpm = parseFloat(currentBpmEl.value) || 0;
+      const tgtBpm = parseFloat(targetBpmEl.value) || 0;
+      const range = parseFloat(pitchRangeEl.value) || 8;
+
+      if (curBpm > 0 && tgtBpm > 0) {
+        const pct = ((curBpm - tgtBpm) / tgtBpm) * 100;
+        const delta = curBpm - tgtBpm;
+        const halfPct = ((curBpm - tgtBpm * 0.5) / (tgtBpm * 0.5)) * 100;
+        const dblPct = ((curBpm - tgtBpm * 2) / (tgtBpm * 2)) * 100;
+
+        pitchOut.textContent = `${fmt(pct)}%`;
+        const fits = Math.abs(pct) <= range;
+        faderStatus.textContent = fits ? `Fits ±${range}% fader` : `Exceeds ±${range}% fader`;
+        faderStatus.className = `pill ${fits ? 'good' : 'bad'}`;
+
+        bpmDetails.innerHTML = `
+          <div class="move-item">
+            <div class="label">BPM Difference</div>
+            <div class="val">${fmt(delta, 1)} BPM (${curBpm} vs ${tgtBpm})</div>
+          </div>
+          <div class="move-item">
+            <div class="label">Meet in the Middle</div>
+            <div class="val">${((curBpm + tgtBpm) / 2).toFixed(1)} BPM</div>
+          </div>
+          <div class="move-item">
+            <div class="label">Half-Time Match (0.5x)</div>
+            <div class="val">${(tgtBpm * 0.5).toFixed(1)} BPM (${fmt(halfPct)}%)</div>
+          </div>
+          <div class="move-item">
+            <div class="label">Double-Time Match (2x)</div>
+            <div class="val">${(tgtBpm * 2).toFixed(1)} BPM (${fmt(dblPct)}%)</div>
+          </div>
+        `;
+
+        const kc = keyCompatibility(curKey, tgtKey);
+        overallVerdict.textContent = `${kc.label} • ${fmt(pct)}% pitch`;
+        overallVerdict.className = `pill ${!fits ? 'bad' : kc.cls}`;
+      }
+    }
+
+    // Saved transitions in localStorage
+    const STORAGE_KEY = 'dj_transition_log_v1';
+    const loadLog = () => {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+      catch { return []; }
+    };
+    const saveLog = (items) => localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+
+    function renderLog() {
+      const items = loadLog();
+      if (!items.length) {
+        logList.innerHTML = '<div class="muted">No saved transitions yet. Click "Save Transition to Log" to build your prep sheet.</div>';
+        return;
+      }
+      logList.innerHTML = items.map((item, idx) => `
+        <div class="log-item">
+          <div>
+            <strong>${item.curKey} (${item.curBpm}) → ${item.tgtKey} (${item.tgtBpm})</strong>
+            <span class="muted"> • ${item.pitch}${item.note ? ' — ' + item.note : ''}</span>
+          </div>
+          <button title="Remove" onclick="removeLog(${idx})">✕</button>
+        </div>
+      `).join('');
+    }
+
+    window.removeLog = (idx) => {
+      const items = loadLog();
+      items.splice(idx, 1);
+      saveLog(items);
+      renderLog();
+    };
+
+    document.getElementById('saveBtn').addEventListener('click', () => {
+      const items = loadLog();
+      items.unshift({
+        curKey: currentKeyEl.value,
+        tgtKey: targetKeyEl.value,
+        curBpm: currentBpmEl.value,
+        tgtBpm: targetBpmEl.value,
+        pitch: pitchOut.textContent,
+        note: noteInput.value.trim()
+      });
+      saveLog(items);
+      noteInput.value = '';
+      renderLog();
+    });
+
+    document.getElementById('swapBtn').addEventListener('click', () => {
+      [currentKeyEl.value, targetKeyEl.value] = [targetKeyEl.value, currentKeyEl.value];
+      [currentBpmEl.value, targetBpmEl.value] = [targetBpmEl.value, currentBpmEl.value];
+      update();
+    });
+
+    document.getElementById('copyLogBtn').addEventListener('click', async () => {
+      const text = loadLog()
+        .map(i => `${i.curKey} (${i.curBpm} BPM) -> ${i.tgtKey} (${i.tgtBpm} BPM) [${i.pitch}]${i.note ? ' - ' + i.note : ''}`)
+        .join('\n');
+      if (text) await navigator.clipboard.writeText(text).catch(() => {});
+    });
+
+    document.getElementById('clearLogBtn').addEventListener('click', () => {
+      saveLog([]);
+      renderLog();
+    });
+
+    [currentKeyEl, targetKeyEl, currentBpmEl, targetBpmEl, pitchRangeEl].forEach(el => {
+      el.addEventListener('input', update);
+      el.addEventListener('change', update);
+    });
+
+    update();
+    renderLog();
+  </script>
+</body>
+</html>
