@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio Visualizer</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: rgba(20, 24, 34, 0.78);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #eef1f7;
+      --muted: #98a2b3;
+      --accent: #38bdf8;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .hud {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 14px;
+      max-width: calc(100vw - 24px);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      z-index: 10;
+    }
+
+    .btn, select, label.btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover, select:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      color: #071018;
+      border-color: transparent;
+      font-weight: 650;
+    }
+
+    .btn.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent) inset;
+    }
+
+    input[type="file"] { display: none; }
+
+    input[type="color"] {
+      width: 34px;
+      height: 34px;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .status {
+      position: fixed;
+      top: 18px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .badge {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      backdrop-filter: blur(10px);
+    }
+
+    .drop-overlay {
+      position: fixed;
+      inset: 16px;
+      border: 2px dashed var(--accent);
+      border-radius: 20px;
+      background: rgba(11, 13, 18, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--text);
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .drop-overlay.show { display: flex; }
+
+    .bpm {
+      font-variant-numeric: tabular-nums;
+      min-width: 72px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div class="status">
+    <div class="badge" id="trackName">Drop an audio file or enable Mic</div>
+    <div class="badge bpm" id="bpmReadout">-- BPM</div>
+  </div>
+
+  <div class="drop-overlay" id="dropOverlay">Drop audio file to visualize</div>
+
+  <div class="hud">
+    <label class="btn primary">
+      Load Audio
+      <input type="file" id="fileInput" accept="audio/*" />
+    </label>
+    <button class="btn" id="micBtn">Mic</button>
+    <button class="btn" id="playBtn" disabled>Play</button>
+    <select id="modeSelect" aria-label="Visualizer Mode">
+      <option value="bars">Frequency Bars</option>
+      <option value="radial">Radial Spectrum</option>
+      <option value="wave">Waveform</option>
+    </select>
+    <button class="btn" id="tapBtn">Tap BPM</button>
+    <input type="color" id="accentPicker" value="#38bdf8" title="Accent Color" />
+    <button class="btn" id="fsBtn">Fullscreen</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const fileInput = document.getElementById('fileInput');
+    const micBtn = document.getElementById('micBtn');
+    const playBtn = document.getElementById('playBtn');
+    const modeSelect = document.getElementById('modeSelect');
+    const tapBtn = document.getElementById('tapBtn');
+    const accentPicker = document.getElementById('accentPicker');
+    const fsBtn = document.getElementById('fsBtn');
+    const trackName = document.getElementById('trackName');
+    const bpmReadout = document.getElementById('bpmReadout');
+    const dropOverlay = document.getElementById('dropOverlay');
+
+    let audioCtx = null;
+    let analyser = null;
+    let dataFreq = null;
+    let dataWave = null;
+    let audioEl = null;
+    let fileSource = null;
+    let micStream = null;
+    let micSource = null;
+    let activeMode = 'bars';
+    let accent = accentPicker.value;
+    let isMicActive = false;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function ensureAudioCtx() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.82;
+        dataFreq = new Uint8Array(analyser.frequencyBinCount);
+        dataWave = new Uint8Array(analyser.fftSize);
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function stopMic() {
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+      if (micSource) {
+        micSource.disconnect();
+        micSource = null;
+      }
+      isMicActive = false;
+      micBtn.classList.remove('active');
+    }
+
+    function loadAudioFile(file) {
+      if (!file) return;
+      ensureAudioCtx();
+      stopMic();
+
+      if (audioEl) {
+        audioEl.pause();
+        URL.revokeObjectURL(audioEl.src);
+      } else {
+        audioEl = new Audio();
+        audioEl.crossOrigin = 'anonymous';
+        audioEl.addEventListener('ended', () => { playBtn.textContent = 'Play'; });
+        fileSource = audioCtx.createMediaElementSource(audioEl);
+        fileSource.connect(analyser);
+        analyser.connect(audioCtx.destination);
+      }
+
+      audioEl.src = URL.createObjectURL(file);
+      trackName.textContent = file.name;
+      playBtn.disabled = false;
+      audioEl.play();
+      playBtn.textContent = 'Pause';
+    }
+
+    fileInput.addEventListener('change', (e) => loadAudioFile(e.target.files[0]));
+
+    micBtn.addEventListener('click', async () => {
+      ensureAudioCtx();
+      if (isMicActive) {
+        stopMic();
+        trackName.textContent = 'Mic off';
+        return;
+      }
+      try {
+        if (audioEl && !audioEl.paused) {
+          audioEl.pause();
+          playBtn.textContent = 'Play';
+        }
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micSource = audioCtx.createMediaStreamSource(micStream);
+        // Disconnect analyser from speakers during mic input to prevent feedback
+        try { analyser.disconnect(audioCtx.destination); } catch (_) {}
+        micSource.connect(analyser);
+        isMicActive = true;
+        micBtn.classList.add('active');
+        trackName.textContent = 'Live Microphone Input';
+      } catch (err) {
+        trackName.textContent = 'Microphone permission denied';
+      }
+    });
+
+    playBtn.addEventListener('click', () => {
+      if (!audioEl) return;
+      ensureAudioCtx();
+      if (isMicActive) {
+        stopMic();
+        analyser.connect(audioCtx.destination);
+      }
+      if (audioEl.paused) {
+        audioEl.play();
+        playBtn.textContent = 'Pause';
+      } else {
+        audioEl.pause();
+        playBtn.textContent = 'Play';
+      }
+    });
+
+    modeSelect.addEventListener('change', (e) => { activeMode = e.target.value; });
+
+    accentPicker.addEventListener('input', (e) => {
+      accent = e.target.value;
+      document.documentElement.style.setProperty('--accent', accent);
+    });
+
+    fsBtn.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    // Keyboard shortcut: Space to Play/Pause
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !playBtn.disabled && e.target.tagName !== 'BUTTON') {
+        e.preventDefault();
+        playBtn.click();
+      }
+    });
+
+    // Drag & Drop support
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.add('show');
+    });
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) dropOverlay.classList.remove('show');
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.remove('show');
+      const file = e.dataTransfer.files[0];
+      if (file && file.type.startsWith('audio/')) loadAudioFile(file);
+    });
+
+    // Tap BPM calculator
+    let taps = [];
+    tapBtn.addEventListener('click', () => {
+      const now = performance.now();
+      if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+      taps.push(now);
+      if (taps.length > 8) taps.shift();
+      if (taps.length >= 2) {
+        let sum = 0;
+        for (let i = 1; i < taps.length; i++) sum += taps[i] - taps[i - 1];
+        const bpm = Math.round(60000 / (sum / (taps.length - 1)));
+        bpmReadout.textContent = `${bpm} BPM`;
+      }
+    });
+
+    // Render loop
+    function draw() {
+      requestAnimationFrame(draw);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      ctx.fillStyle = 'rgba(11, 13, 18, 0.28)';
+      ctx.fillRect(0, 0, w, h);
+
+      if (!analyser) {
+        // Idle pulse line
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+        ctx.stroke();
+        return;
+      }
+
+      if (activeMode === 'bars') {
+        analyser.getByteFrequencyData(dataFreq);
+        const bars = 96;
+        const step = Math.floor((dataFreq.length * 0.6) / bars);
+        const gap = 3;
+        const barW = (w - gap * (bars - 1)) / bars;
+
+        for (let i = 0; i < bars; i++) {
+          const val = dataFreq[i * step] / 255;
+          const barH = Math.max(2, val * (h * 0.68));
+          const x = i * (barW + gap);
+          const y = h - barH - 96;
+          ctx.fillStyle = accent;
+          ctx.globalAlpha = 0.35 + val * 0.65;
+          ctx.beginPath();
+          ctx.roundRect(x, y, Math.max(2, barW), barH, 4);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      } else if (activeMode === 'radial') {
+        analyser.getByteFrequencyData(dataFreq);
+        const cx = w / 2;
+        const cy = h / 2 - 20;
+        const baseR = Math.min(w, h) * 0.16;
+        const spokes = 120;
+        const step = Math.floor((dataFreq.length * 0.5) / spokes);
+
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < spokes; i++) {
+          const val = dataFreq[i * step] / 255;
+          const angle = (i / spokes) * Math.PI * 2 - Math.PI / 2;
+          const len = baseR + 6 + val * Math.min(w, h) * 0.24;
+          const x1 = cx + Math.cos(angle) * baseR;
+          const y1 = cy + Math.sin(angle) * baseR;
+          const x2 = cx + Math.cos(angle) * len;
+          const y2 = cy + Math.sin(angle) * len;
+          ctx.globalAlpha = 0.3 + val * 0.7;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      } else if (activeMode === 'wave') {
+        analyser.getByteTimeDomainData(dataWave);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        const slice = w / dataWave.length;
+        for (let i = 0; i < dataWave.length; i++) {
+          const v = dataWave[i] / 128.0;
+          const y = (v * h) / 2;
+          const x = i * slice;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+    draw();
+  </script>
+</body>
+</html>
