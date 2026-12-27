@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Browser Synth &amp; Filter Playground</title>
+  <style>
+    :root {
+      --bg: #0a0c10;
+      --panel: #12161f;
+      --panel-2: #181d29;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #eef1f6;
+      --muted: #8b95a7;
+      --accent: #38bdf8;
+      --good: #34d399;
+    }
+
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 20px 16px 40px;
+    }
+
+    .wrap { max-width: 1080px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+    .status-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .pill.active { color: var(--good); border-color: rgba(52, 211, 153, 0.4); }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn:hover { border-color: rgba(255, 255, 255, 0.25); }
+
+    .scope-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 14px;
+      height: 110px;
+    }
+
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .modules {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 900px) { .modules { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .modules { grid-template-columns: 1fr; } }
+
+    .mod {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .mod h2 {
+      margin: 0 0 12px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+
+    .ctrl { margin-bottom: 10px; }
+    .ctrl:last-child { margin-bottom: 0; }
+
+    .ctrl-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .ctrl-val { color: var(--text); font-variant-numeric: tabular-nums; }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      margin: 0;
+    }
+
+    select {
+      width: 100%;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    .keyboard {
+      position: relative;
+      display: flex;
+      height: 150px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      gap: 4px;
+      overflow-x: auto;
+    }
+
+    .key {
+      position: relative;
+      flex: 1 0 38px;
+      background: #e5e7eb;
+      border-radius: 0 0 8px 8px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding-bottom: 8px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #4b5563;
+      transition: background 0.05s ease, transform 0.05s ease;
+    }
+
+    .key.active {
+      background: var(--accent);
+      color: #071018;
+      transform: translateY(2px);
+    }
+
+    .key.black {
+      flex: 0 0 26px;
+      height: 62%;
+      margin-left: -17px;
+      margin-right: -17px;
+      z-index: 2;
+      background: #1f2430;
+      color: #9ca3af;
+      border: 1px solid #0b0d12;
+      border-radius: 0 0 6px 6px;
+    }
+
+    .key.black.active {
+      background: var(--accent);
+      color: #071018;
+    }
+
+    .hint {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Browser Synth &amp; Filter Playground</h1>
+        <div class="sub">Polyphonic Web Audio synth with resonant filter, LFO, delay/reverb, and Web MIDI support.</div>
+      </div>
+      <div class="status-row">
+        <span class="pill" id="midiStatus">MIDI: checking...</span>
+        <button class="btn" id="octaveDown">Oct -</button>
+        <span class="pill" id="octDisplay">C4</span>
+        <button class="btn" id="octaveUp">Oct +</button>
+        <button class="btn" id="presetBtn">Next Preset</button>
+      </div>
+    </header>
+
+    <div class="scope-wrap">
+      <canvas id="scope"></canvas>
+    </div>
+
+    <div class="modules">
+      <!-- Oscillator & Envelope -->
+      <div class="mod">
+        <h2>Oscillator &amp; Amp</h2>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Waveform</span></div>
+          <select id="wave">
+            <option value="sawtooth" selected>Sawtooth</option>
+            <option value="square">Square</option>
+            <option value="triangle">Triangle</option>
+            <option value="sine">Sine</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Attack</span><span class="ctrl-val" id="attackVal">0.02s</span></div>
+          <input type="range" id="attack" min="0.005" max="1.2" step="0.005" value="0.02" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Decay</span><span class="ctrl-val" id="decayVal">0.20s</span></div>
+          <input type="range" id="decay" min="0.01" max="1.5" step="0.01" value="0.20" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Sustain</span><span class="ctrl-val" id="sustainVal">0.60</span></div>
+          <input type="range" id="sustain" min="0.0" max="1.0" step="0.01" value="0.60" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Release</span><span class="ctrl-val" id="releaseVal">0.35s</span></div>
+          <input type="range" id="release" min="0.02" max="2.5" step="0.01" value="0.35" />
+        </div>
+      </div>
+
+      <!-- Biquad Filter -->
+      <div class="mod">
+        <h2>Biquad Filter</h2>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Filter Type</span></div>
+          <select id="filterType">
+            <option value="lowpass" selected>Lowpass</option>
+            <option value="highpass">Highpass</option>
+            <option value="bandpass">Bandpass</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Cutoff</span><span class="ctrl-val" id="cutoffVal">1800 Hz</span></div>
+          <input type="range" id="cutoff" min="60" max="12000" step="10" value="1800" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Resonance (Q)</span><span class="ctrl-val" id="resVal">3.5</span></div>
+          <input type="range" id="resonance" min="0.1" max="20" step="0.1" value="3.5" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Master Volume</span><span class="ctrl-val" id="volVal">0.35</span></div>
+          <input type="range" id="volume" min="0.0" max="0.8" step="0.01" value="0.35" />
+        </div>
+      </div>
+
+      <!-- LFO Modulation -->
+      <div class="mod">
+        <h2>LFO Modulation</h2>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Target</span></div>
+          <select id="lfoTarget">
+            <option value="filter" selected>Filter Cutoff</option>
+            <option value="pitch">Pitch (Vibrato)</option>
+            <option value="gain">Volume (Tremolo)</option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Rate</span><span class="ctrl-val" id="lfoRateVal">3.2 Hz</span></div>
+          <input type="range" id="lfoRate" min="0.1" max="18" step="0.1" value="3.2" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Depth</span><span class="ctrl-val" id="lfoDepthVal">0.35</span></div>
+          <input type="range" id="lfoDepth" min="0" max="1" step="0.01" value="0.35" />
+        </div>
+      </div>
+
+      <!-- Delay & Reverb -->
+      <div class="mod">
+        <h2>Delay &amp; Reverb</h2>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Delay Time</span><span class="ctrl-val" id="delayTimeVal">0.28s</span></div>
+          <input type="range" id="delayTime" min="0.05" max="0.9" step="0.01" value="0.28" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Delay Feedback</span><span class="ctrl-val" id="delayFbVal">0.35</span></div>
+          <input type="range" id="delayFb" min="0" max="0.82" step="0.01" value="0.35" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Delay Mix</span><span class="ctrl-val" id="delayMixVal">0.22</span></div>
+          <input type="range" id="delayMix" min="0" max="0.8" step="0.01" value="0.22" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Reverb Mix</span><span class="ctrl-val" id="reverbMixVal">0.25</span></div>
+          <input type="range" id="reverbMix" min="0" max="0.85" step="0.01" value="0.25" />
+        </div>
+      </div>
+    </div>
+
+    <div class="keyboard" id="keyboard"></div>
+    <div class="hint">Play with clicks/touch, QWERTY keys (<strong>A W S E D F T G Y H U J K</strong>), or connect a USB/Bluetooth MIDI keyboard.</div>
+  </div>
+
+  <script>
+    const el = id => document.getElementById(id);
+    const midiToFreq = m => 440 * Math.pow(2, (m - 69) / 12);
+
+    let ctx, masterGain, filter, analyser, lfo, lfoGain;
+    let delayNode, delayFb, delayWet, reverbNode, reverbWet, tremoloGain;
+    const activeVoices = new Map();
+    let baseOctave = 4;
+
+    function initAudio() {
+      if (ctx) {
+        if (ctx.state === 'suspended') ctx.resume();
+        return;
+      }
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+      // Filter & Master
+      filter = ctx.createBiquadFilter();
+      filter.type = el('filterType').value;
+      filter.frequency.value = parseFloat(el('cutoff').value);
+      filter.Q.value = parseFloat(el('resonance').value);
+
+      tremoloGain = ctx.createGain();
+      tremoloGain.gain.value = 1;
+
+      masterGain = ctx.createGain();
+      masterGain.gain.value = parseFloat(el('volume').value);
+
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+
+      // Delay FX
+      delayNode = ctx.createDelay(1.0);
+      delayNode.delayTime.value = parseFloat(el('delayTime').value);
+      delayFb = ctx.createGain();
+      delayFb.gain.value = parseFloat(el('delayFb').value);
+      delayWet = ctx.createGain();
+      delayWet.gain.value = parseFloat(el('delayMix').value);
+
+      // Algorithmic Reverb Impulse
+      reverbNode = ctx.createConvolver();
+      reverbNode.buffer = makeImpulse(2.2, 2.5);
+      reverbWet = ctx.createGain();
+      reverbWet.gain.value = parseFloat(el('reverbMix').value);
+
+      // Routing
+      filter.connect(tremoloGain);
+      tremoloGain.connect(masterGain);
+
+      // Parallel FX sends
+      tremoloGain.connect(delayNode);
+      delayNode.connect(delayFb);
+      delayFb.connect(delayNode);
+      delayNode.connect(delayWet);
+      delayWet.connect(masterGain);
+
+      tremoloGain.connect(reverbNode);
+      reverbNode.connect(reverbWet);
+      reverbWet.connect(masterGain);
+
+      masterGain.connect(analyser);
+      analyser.connect(ctx.destination);
+
+      // LFO
+      lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = parseFloat(el('lfoRate').value);
+      lfoGain = ctx.createGain();
+      lfo.connect(lfoGain);
+      lfo.start();
+      applyLfoRouting();
+
+      drawScope();
+    }
+
+    function makeImpulse(duration, decay) {
+      const len = Math.floor(ctx.sampleRate * duration);
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+        }
+      }
+      return buf;
+    }
+
+    function applyLfoRouting() {
+      if (!lfoGain) return;
+      lfoGain.disconnect();
+      const target = el('lfoTarget').value;
+      const depth = parseFloat(el('lfoDepth').value);
+      if (target === 'filter') {
+        lfoGain.gain.setTargetAtTime(depth * 2400, ctx.currentTime, 0.02);
+        lfoGain.connect(filter.frequency);
+      } else if (target === 'gain') {
+        lfoGain.gain.setTargetAtTime(depth * 0.45, ctx.currentTime, 0.02);
+        lfoGain.connect(tremoloGain.gain);
+      } else if (target === 'pitch') {
+        lfoGain.gain.setTargetAtTime(depth * 40, ctx.currentTime, 0.02);
+        activeVoices.forEach(v => lfoGain.connect(v.osc.detune));
+      }
+    }
+
+    function noteOn(midi, velocity = 0.85) {
+      initAudio();
+      if (activeVoices.has(midi)) noteOff(midi);
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = el('wave').value;
+      osc.frequency.setValueAtTime(midiToFreq(midi), now);
+
+      if (el('lfoTarget').value === 'pitch') {
+        lfoGain.connect(osc.detune);
+      }
+
+      const atk = parseFloat(el('attack').value);
+      const dec = parseFloat(el('decay').value);
+      const sus = parseFloat(el('sustain').value);
+      const peak = Math.max(0.05, velocity);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(peak, now + atk);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * sus), now + atk + dec);
+
+      osc.connect(gain);
+      gain.connect(filter);
+      osc.start(now);
+
+      activeVoices.set(midi, { osc, gain });
+      highlightKey(midi, true);
+    }
+
+    function noteOff(midi) {
+      const voice = activeVoices.get(midi);
+      if (!voice || !ctx) return;
+      const now = ctx.currentTime;
+      const rel = parseFloat(el('release').value);
+
+      voice.gain.gain.cancelScheduledValues(now);
+      voice.gain.gain.setValueAtTime(Math.max(0.0001, voice.gain.gain.value), now);
+      voice.gain.gain.exponentialRampToValueAtTime(0.0001, now + rel);
+      voice.osc.stop(now + rel + 0.02);
+
+      activeVoices.delete(midi);
+      highlightKey(midi, false);
+    }
+
+    // Maps each held computer key to the note it started, so the right note
+    // is released even if the octave changes while the key is down.
+    const pressedKeys = new Map();
+
+    function releaseAll() {
+      pressedKeys.clear();
+      [...activeVoices.keys()].forEach(noteOff);
+    }
+
+    // UI Control Bindings
+    function bind(id, outId, fmt, fn) {
+      const input = el(id);
+      const update = () => {
+        if (outId) el(outId).textContent = fmt(input.value);
+        if (fn && ctx) fn(parseFloat(input.value));
+      };
+      input.addEventListener('input', update);
+      input.addEventListener('change', update);
+      update();
+    }
+
+    bind('attack', 'attackVal', v => `${parseFloat(v).toFixed(2)}s`);
+    bind('decay', 'decayVal', v => `${parseFloat(v).toFixed(2)}s`);
+    bind('sustain', 'sustainVal', v => parseFloat(v).toFixed(2));
+    bind('release', 'releaseVal', v => `${parseFloat(v).toFixed(2)}s`);
+    bind('cutoff', 'cutoffVal', v => `${Math.round(v)} Hz`, v => filter.frequency.setTargetAtTime(v, ctx.currentTime, 0.02));
+    bind('resonance', 'resVal', v => parseFloat(v).toFixed(1), v => filter.Q.setTargetAtTime(v, ctx.currentTime, 0.02));
+    bind('volume', 'volVal', v => parseFloat(v).toFixed(2), v => masterGain.gain.setTargetAtTime(v, ctx.currentTime, 0.02));
+    bind('lfoRate', 'lfoRateVal', v => `${parseFloat(v).toFixed(1)} Hz`, v => lfo.frequency.setTargetAtTime(v, ctx.currentTime, 0.02));
+    bind('lfoDepth', 'lfoDepthVal', v => parseFloat(v).toFixed(2), () => applyLfoRouting());
+    bind('delayTime', 'delayTimeVal', v => `${parseFloat(v).toFixed(2)}s`, v => delayNode.delayTime.setTargetAtTime(v, ctx.currentTime, 0.04));
+    bind('delayFb', 'delayFbVal', v => parseFloat(v).toFixed(2), v => delayFb.gain.setTargetAtTime(v, ctx.currentTime, 0.03));
+    bind('delayMix', 'delayMixVal', v => parseFloat(v).toFixed(2), v => delayWet.gain.setTargetAtTime(v, ctx.currentTime, 0.03));
+    bind('reverbMix', 'reverbMixVal', v => parseFloat(v).toFixed(2), v => reverbWet.gain.setTargetAtTime(v, ctx.currentTime, 0.03));
+
+    el('filterType').addEventListener('change', e => { if (filter) filter.type = e.target.value; });
+    el('lfoTarget').addEventListener('change', () => applyLfoRouting());
+
+    // Build On-Screen Keyboard (2 Octaves)
+    const NOTES = [
+      { n: 0, name: 'C', black: false }, { n: 1, name: 'C#', black: true },
+      { n: 2, name: 'D', black: false }, { n: 3, name: 'D#', black: true },
+      { n: 4, name: 'E', black: false }, { n: 5, name: 'F', black: false },
+      { n: 6, name: 'F#', black: true }, { n: 7, name: 'G', black: false },
+      { n: 8, name: 'G#', black: true }, { n: 9, name: 'A', black: false },
+      { n: 10, name: 'A#', black: true }, { n: 11, name: 'B', black: false }
+    ];
+
+    const keyEls = new Map();
+    function renderKeyboard() {
+      const kb = el('keyboard');
+      kb.innerHTML = '';
+      keyEls.clear();
+      const start = (baseOctave + 1) * 12;
+      for (let i = 0; i < 24; i++) {
+        const info = NOTES[i % 12];
+        const midi = start + i;
+        const div = document.createElement('div');
+        div.className = `key${info.black ? ' black' : ''}`;
+        div.textContent = info.name;
+        div.addEventListener('pointerdown', e => { e.preventDefault(); noteOn(midi, 0.85); });
+        div.addEventListener('pointerup', () => noteOff(midi));
+        div.addEventListener('pointerleave', () => { if (activeVoices.has(midi)) noteOff(midi); });
+        kb.appendChild(div);
+        keyEls.set(midi, div);
+      }
+      el('octDisplay').textContent = `C${baseOctave}`;
+    }
+
+    function highlightKey(midi, on) {
+      const k = keyEls.get(midi);
+      if (k) k.classList.toggle('active', on);
+    }
+
+    el('octaveDown').addEventListener('click', () => { releaseAll(); baseOctave = Math.max(1, baseOctave - 1); renderKeyboard(); });
+    el('octaveUp').addEventListener('click', () => { releaseAll(); baseOctave = Math.min(6, baseOctave + 1); renderKeyboard(); });
+
+    // Presets
+    const PRESETS = [
+      { wave: 'sawtooth', filterType: 'lowpass', cutoff: 1800, resonance: 3.5, attack: 0.02, decay: 0.2, sustain: 0.6, release: 0.35, lfoTarget: 'filter', lfoRate: 3.2, lfoDepth: 0.35, delayMix: 0.22, reverbMix: 0.25 },
+      { wave: 'square', filterType: 'lowpass', cutoff: 620, resonance: 9.0, attack: 0.01, decay: 0.16, sustain: 0.3, release: 0.18, lfoTarget: 'off', lfoRate: 2.0, lfoDepth: 0.0, delayMix: 0.18, reverbMix: 0.12 },
+      { wave: 'triangle', filterType: 'lowpass', cutoff: 1100, resonance: 1.5, attack: 0.35, decay: 0.4, sustain: 0.75, release: 1.1, lfoTarget: 'pitch', lfoRate: 4.5, lfoDepth: 0.25, delayMix: 0.32, reverbMix: 0.55 }
+    ];
+    let presetIdx = 0;
+    el('presetBtn').addEventListener('click', () => {
+      presetIdx = (presetIdx + 1) % PRESETS.length;
+      const p = PRESETS[presetIdx];
+      Object.entries(p).forEach(([k, v]) => {
+        const node = el(k);
+        if (node) {
+          node.value = v;
+          node.dispatchEvent(new Event('input'));
+          node.dispatchEvent(new Event('change'));
+        }
+      });
+    });
+
+    // QWERTY Keyboard Support
+    const KEY_MAP = {
+      a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15
+    };
+    window.addEventListener('keydown', e => {
+      // Leave shortcuts alone. macOS also drops keyup events while Cmd is held,
+      // so release anything already sounding.
+      if (e.metaKey || e.ctrlKey || e.altKey) { releaseAll(); return; }
+      const k = e.key.toLowerCase();
+      if (KEY_MAP[k] !== undefined && !pressedKeys.has(k) && !e.repeat) {
+        const midi = (baseOctave + 1) * 12 + KEY_MAP[k];
+        pressedKeys.set(k, midi);
+        noteOn(midi, 0.85);
+      }
+    });
+    window.addEventListener('keyup', e => {
+      const k = e.key.toLowerCase();
+      if (pressedKeys.has(k)) {
+        noteOff(pressedKeys.get(k));
+        pressedKeys.delete(k);
+      }
+    });
+    // Key releases are not delivered while another window has focus
+    window.addEventListener('blur', releaseAll);
+
+    // Web MIDI API
+    const midiStatus = el('midiStatus');
+    if (navigator.requestMIDIAccess) {
+      navigator.requestMIDIAccess().then(access => {
+        const updateMidiLabel = () => {
+          const count = [...access.inputs.values()].length;
+          midiStatus.textContent = count ? `MIDI: ${count} connected` : 'MIDI: ready (none)';
+          midiStatus.classList.toggle('active', count > 0);
+        };
+        const bindInputs = () => {
+          access.inputs.forEach(input => {
+            input.onmidimessage = msg => {
+              const [status, data1, data2] = msg.data;
+              const cmd = status & 0xf0;
+              if (cmd === 0x90 && data2 > 0) noteOn(data1, data2 / 127);
+              else if (cmd === 0x80 || (cmd === 0x90 && data2 === 0)) noteOff(data1);
+            };
+          });
+          updateMidiLabel();
+        };
+        bindInputs();
+        access.onstatechange = bindInputs;
+      }).catch(() => { midiStatus.textContent = 'MIDI: denied'; });
+    } else {
+      midiStatus.textContent = 'MIDI: unsupported';
+    }
+
+    // Oscilloscope Render
+    const canvas = el('scope');
+    const cctx = canvas.getContext('2d');
+    function drawScope() {
+      requestAnimationFrame(drawScope);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      cctx.fillStyle = '#12161f';
+      cctx.fillRect(0, 0, w, h);
+
+      const data = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(data);
+
+      cctx.strokeStyle = '#38bdf8';
+      cctx.lineWidth = 2;
+      cctx.beginPath();
+      const slice = w / data.length;
+      for (let i = 0; i < data.length; i++) {
+        const y = (data[i] / 128) * (h / 2);
+        if (i === 0) cctx.moveTo(0, y);
+        else cctx.lineTo(i * slice, y);
+      }
+      cctx.stroke();
+    }
+
+    renderKeyboard();
+  </script>
+</body>
+</html>
