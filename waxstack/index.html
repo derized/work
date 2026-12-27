@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wax Stack</title>
+  <style>
+    :root {
+      --bg: #0a0c10;
+      --panel: #12161f;
+      --panel-2: #181d29;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #eef1f6;
+      --muted: #8b95a7;
+      --accent: #f39c12;
+    }
+
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 16px 12px 32px;
+      text-align: center;
+    }
+
+    a { color: var(--accent); font-size: 12px; }
+    h1 { margin: 6px 0 2px; font-size: 22px; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+
+    .game { display: flex; justify-content: center; align-items: flex-start; gap: 12px; }
+
+    .board-wrap { position: relative; }
+
+    #board {
+      display: block;
+      width: min(320px, 62vw, 36vh);
+      aspect-ratio: 8 / 14;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      padding: 12px;
+      background: rgba(10, 12, 16, 0.82);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+
+    .overlay[hidden] { display: none; }
+    .overlay strong { font-size: 20px; }
+
+    .side { width: 96px; display: flex; flex-direction: column; gap: 8px; }
+
+    .box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .box b { display: block; color: var(--text); font-size: 18px; font-variant-numeric: tabular-nums; }
+
+    #next { display: block; width: 72px; height: 72px; margin: 4px auto 0; }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    button:hover { border-color: rgba(255, 255, 255, 0.25); }
+
+    .pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-width: 420px; margin: 12px auto 0; }
+    .pad button { padding: 14px 0; font-size: 18px; }
+
+    .hint { color: var(--muted); font-size: 12px; margin-top: 10px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <a href="/">&larr; rizzo.work</a>
+  <h1>Wax Stack</h1>
+  <div class="sub">Touch 4 records of one colour, or fill a row, to clear them.</div>
+
+  <div class="game">
+    <div class="board-wrap">
+      <canvas id="board"></canvas>
+      <div class="overlay" id="overlay">
+        <strong id="overlayTitle">Ready?</strong>
+        <span id="overlayText">Loose records fall into gaps, so set up chains.</span>
+        <button id="startBtn">Start</button>
+      </div>
+    </div>
+    <div class="side">
+      <div class="box">Score <b id="score">0</b></div>
+      <div class="box">Best <b id="best">0</b></div>
+      <div class="box">Level <b id="level">1</b></div>
+      <div class="box">Next <canvas id="next"></canvas></div>
+      <button id="pauseBtn">Pause</button>
+      <button id="soundBtn">Sound on</button>
+    </div>
+  </div>
+
+  <div class="pad">
+    <button data-act="left" aria-label="Move left">&#9664;</button>
+    <button data-act="right" aria-label="Move right">&#9654;</button>
+    <button data-act="rotate" aria-label="Rotate">&#8635;</button>
+    <button data-act="down" aria-label="Move down">&#9660;</button>
+    <button data-act="drop" aria-label="Drop">&#10515;</button>
+  </div>
+  <div class="hint">&larr; &rarr; move &middot; &uarr; or X rotate &middot; Z rotate back &middot; &darr; soft drop &middot; Space drop &middot; P pause</div>
+
+  <script>
+    const el = id => document.getElementById(id);
+    const COLS = 8, ROWS = 14, CELL = 40;
+    const COLORS = ['#f39c12', '#38bdf8', '#f472b6', '#34d399'];
+    const MARKS = ['●', '▲', '■', '◆']; // so colour is not the only cue
+    // Two and three record clusters, as [x, y] offsets
+    const SHAPES = [
+      [[0, 0], [1, 0]],
+      [[0, 0], [1, 0], [2, 0]],
+      [[0, 0], [1, 0], [0, 1]]
+    ];
+    const BEST_KEY = 'waxstack-best';
+
+    let grid, piece, nextPiece, score, cleared, level, chain, marked, timer, last;
+    let state = 'ready'; // ready | falling | clearing | paused | over
+    let pausedFrom = 'falling';
+    let soundOn = true;
+    let audio;
+
+    // Storage can be unavailable (private mode, blocked cookies)
+    const loadBest = () => { try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; } };
+    const saveBest = v => { try { localStorage.setItem(BEST_KEY, v); } catch {} };
+    let best = loadBest();
+
+    function beep(freq, dur = 0.08) {
+      if (!soundOn || !audio) return;
+      const now = audio.currentTime;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    }
+
+    const randInt = n => Math.floor(Math.random() * n);
+
+    function makePiece() {
+      const shape = SHAPES[randInt(SHAPES.length)];
+      const cells = shape.map(([x, y]) => ({ x, y, c: randInt(COLORS.length) }));
+      return { cells, x: 3, y: 0 };
+    }
+
+    const fits = (cells, px, py) => cells.every(({ x, y }) => {
+      const gx = px + x, gy = py + y;
+      return gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS && grid[gy][gx] === null;
+    });
+
+    function move(dx, dy) {
+      if (!fits(piece.cells, piece.x + dx, piece.y + dy)) return false;
+      piece.x += dx;
+      piece.y += dy;
+      return true;
+    }
+
+    function rotate(dir) {
+      const turned = piece.cells.map(({ x, y, c }) => ({ x: -y * dir, y: x * dir, c }));
+      const minX = Math.min(...turned.map(p => p.x));
+      const minY = Math.min(...turned.map(p => p.y));
+      turned.forEach(p => { p.x -= minX; p.y -= minY; });
+      // Nudge off walls and neighbours if the turn is blocked
+      for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [-2, 0], [0, -1]]) {
+        if (fits(turned, piece.x + dx, piece.y + dy)) {
+          piece.cells = turned;
+          piece.x += dx;
+          piece.y += dy;
+          beep(520, 0.04);
+          return;
+        }
+      }
+    }
+
+    // Records with nothing under them fall to the lowest free slot
+    function settle() {
+      for (let x = 0; x < COLS; x++) {
+        const stack = [];
+        for (let y = ROWS - 1; y >= 0; y--) if (grid[y][x] !== null) stack.push(grid[y][x]);
+        for (let y = ROWS - 1, i = 0; y >= 0; y--, i++) grid[y][x] = i < stack.length ? stack[i] : null;
+      }
+    }
+
+    function findMatches() {
+      const found = new Set();
+      const seen = new Set();
+      for (let y = 0; y < ROWS; y++) {
+        if (grid[y].every(c => c !== null)) for (let x = 0; x < COLS; x++) found.add(y * COLS + x);
+        for (let x = 0; x < COLS; x++) {
+          const color = grid[y][x];
+          if (color === null || seen.has(y * COLS + x)) continue;
+          const group = [y * COLS + x];
+          seen.add(group[0]);
+          for (let i = 0; i < group.length; i++) {
+            const cx = group[i] % COLS, cy = Math.floor(group[i] / COLS);
+            for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
+              const key = ny * COLS + nx;
+              if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS || seen.has(key) || grid[ny][nx] !== color) continue;
+              seen.add(key);
+              group.push(key);
+            }
+          }
+          if (group.length >= 4) group.forEach(k => found.add(k));
+        }
+      }
+      return found;
+    }
+
+    function lock() {
+      piece.cells.forEach(({ x, y, c }) => { grid[piece.y + y][piece.x + x] = c; });
+      piece = null;
+      settle();
+      chain = 0;
+      beep(160);
+      resolve();
+    }
+
+    function resolve() {
+      marked = findMatches();
+      if (marked.size) {
+        chain++;
+        state = 'clearing';
+        timer = 0;
+        beep(330 + chain * 110, 0.2);
+      } else {
+        spawn();
+      }
+    }
+
+    function finishClear() {
+      marked.forEach(k => { grid[Math.floor(k / COLS)][k % COLS] = null; });
+      score += marked.size * 10 * chain;
+      cleared += marked.size;
+      level = 1 + Math.floor(cleared / 24);
+      marked = new Set();
+      settle();
+      updateStats();
+      resolve();
+    }
+
+    function spawn() {
+      piece = nextPiece;
+      nextPiece = makePiece();
+      timer = 0;
+      drawNext();
+      if (fits(piece.cells, piece.x, piece.y)) {
+        state = 'falling';
+      } else {
+        piece = null;
+        state = 'over';
+        beep(90, 0.5);
+        showOverlay('Game over', `You scored ${score}.`, 'Play again');
+      }
+    }
+
+    function updateStats() {
+      if (score > best) { best = score; saveBest(best); }
+      el('score').textContent = score;
+      el('best').textContent = best;
+      el('level').textContent = level;
+    }
+
+    function showOverlay(title, text, button) {
+      el('overlayTitle').textContent = title;
+      el('overlayText').textContent = text;
+      el('startBtn').textContent = button;
+      el('overlay').hidden = false;
+    }
+
+    function start() {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      audio.resume();
+      grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      score = 0;
+      cleared = 0;
+      level = 1;
+      marked = new Set();
+      nextPiece = makePiece();
+      el('overlay').hidden = true;
+      updateStats();
+      spawn();
+    }
+
+    function pause() {
+      if (state !== 'falling' && state !== 'clearing') return;
+      pausedFrom = state;
+      state = 'paused';
+      showOverlay('Paused', 'Press P or Resume.', 'Resume');
+    }
+
+    function resume() {
+      state = pausedFrom;
+      el('overlay').hidden = true;
+    }
+
+    function act(name) {
+      if (state !== 'falling') return;
+      if (name === 'left') move(-1, 0);
+      else if (name === 'right') move(1, 0);
+      else if (name === 'rotate') rotate(1);
+      else if (name === 'back') rotate(-1);
+      else if (name === 'down') { if (move(0, 1)) timer = 0; else lock(); }
+      else if (name === 'drop') {
+        while (move(0, 1)) score++;
+        updateStats();
+        lock();
+      }
+    }
+
+    // Drawing
+    function setup(canvas, w, h) {
+      canvas.width = w * 2;
+      canvas.height = h * 2;
+      const c = canvas.getContext('2d');
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      return c;
+    }
+    const boardCtx = setup(el('board'), COLS * CELL, ROWS * CELL);
+    const nextCtx = setup(el('next'), 3 * CELL, 3 * CELL);
+
+    function record(c, x, y, color, alpha = 1) {
+      const cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2;
+      const circle = (r, fill) => { c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill(); };
+      c.globalAlpha = alpha;
+      circle(CELL / 2 - 1, COLORS[color]);
+      circle(CELL / 2 - 5, '#15171c');
+      circle(CELL / 4, COLORS[color]);
+      c.fillStyle = '#0a0c10';
+      c.font = '12px sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(MARKS[color], cx, cy + 0.5);
+      c.globalAlpha = 1;
+    }
+
+    function draw() {
+      boardCtx.clearRect(0, 0, COLS * CELL, ROWS * CELL);
+      if (!grid) return;
+      const flash = state === 'clearing' && Math.floor(timer / 70) % 2 ? 0.25 : 1;
+      grid.forEach((row, y) => row.forEach((color, x) => {
+        if (color !== null) record(boardCtx, x, y, color, marked.has(y * COLS + x) ? flash : 1);
+      }));
+      if (!piece) return;
+      let ghost = piece.y;
+      while (fits(piece.cells, piece.x, ghost + 1)) ghost++;
+      piece.cells.forEach(({ x, y, c }) => {
+        record(boardCtx, piece.x + x, ghost + y, c, 0.22);
+        record(boardCtx, piece.x + x, piece.y + y, c);
+      });
+    }
+
+    function drawNext() {
+      nextCtx.clearRect(0, 0, 3 * CELL, 3 * CELL);
+      const w = Math.max(...nextPiece.cells.map(p => p.x)) + 1;
+      const h = Math.max(...nextPiece.cells.map(p => p.y)) + 1;
+      nextPiece.cells.forEach(({ x, y, c }) => record(nextCtx, x + (3 - w) / 2, y + (3 - h) / 2, c));
+    }
+
+    function frame(now) {
+      const dt = Math.min(now - (last || now), 100);
+      last = now;
+      if (state === 'falling') {
+        timer += dt;
+        if (timer >= Math.max(120, 800 - (level - 1) * 70)) {
+          timer = 0;
+          if (!move(0, 1)) lock();
+        }
+      } else if (state === 'clearing') {
+        timer += dt;
+        if (timer >= 420) finishClear();
+      }
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    // Input
+    const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rotate', x: 'rotate', z: 'back', ArrowDown: 'down', ' ': 'drop' };
+    window.addEventListener('keydown', e => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (key === 'p') {
+        if (state === 'paused') resume(); else pause();
+        return;
+      }
+      const name = KEYS[key];
+      if (!name || (state !== 'falling' && state !== 'clearing')) return;
+      e.preventDefault();
+      if (e.repeat && (name === 'drop' || name === 'rotate' || name === 'back')) return;
+      act(name);
+    });
+
+    // Touch and mouse pad; holding a move button repeats it
+    let holdDelay, holdRepeat;
+    const stopHold = () => { clearTimeout(holdDelay); clearInterval(holdRepeat); };
+    document.querySelectorAll('[data-act]').forEach(button => {
+      const name = button.dataset.act;
+      button.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        stopHold();
+        act(name);
+        if (name === 'left' || name === 'right' || name === 'down') {
+          holdDelay = setTimeout(() => { holdRepeat = setInterval(() => act(name), 80); }, 220);
+        }
+      });
+      // Keyboard activation of the button (Enter or Space) has no pointer event
+      button.addEventListener('click', e => { if (e.detail === 0) act(name); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => button.addEventListener(t, stopHold));
+    });
+
+    el('startBtn').addEventListener('click', e => {
+      e.target.blur();
+      if (state === 'paused') resume(); else start();
+    });
+    el('pauseBtn').addEventListener('click', e => {
+      e.target.blur();
+      if (state === 'paused') resume(); else pause();
+    });
+    el('soundBtn').addEventListener('click', e => {
+      e.target.blur();
+      soundOn = !soundOn;
+      e.target.textContent = soundOn ? 'Sound on' : 'Sound off';
+    });
+    window.addEventListener('blur', () => { stopHold(); pause(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+    el('best').textContent = best;
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
